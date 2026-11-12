@@ -1030,3 +1030,10 @@ impl TyOrConstInferVar {
         }
     }
 }
+
+#[derive_where(Copy, Clone, Debug; I: Interner)]
+#[cfg_attr(feature = "nightly", derive(StableHash_NoContext))]
+pub enum AdtConstraint<I: Interner> {
+    ExplicitUnimplemented,
+    ImplementedIf(I::ConstraintTypes),
+}

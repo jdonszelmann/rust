@@ -71,6 +71,7 @@ impl<'tcx> Interner for TyCtxt<'tcx> {
     type Term = ty::Term<'tcx>;
     type BoundVarKinds = &'tcx List<ty::BoundVariableKind<'tcx>>;
     type TypingEnv = ty::TypingEnv<'tcx>;
+    type ConstraintTypes = &'tcx [ty::EarlyBinder<'tcx, Ty<'tcx>>];
 
     type PredefinedOpaques = solve::PredefinedOpaques<'tcx>;
 

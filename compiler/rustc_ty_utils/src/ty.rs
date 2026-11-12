@@ -1,3 +1,4 @@
+use rustc_attr_ir::LangItem;
 use rustc_data_structures::fx::FxHashSet;
 use rustc_hir as hir;
 use rustc_hir::def::DefKind;
@@ -10,6 +11,7 @@ use rustc_middle::ty::{
 };
 use rustc_span::def_id::{CRATE_DEF_ID, DefId, LocalDefId};
 use rustc_span::{DUMMY_SP, bug};
+use rustc_trait_selection::solve::AdtConstraint;
 use rustc_trait_selection::traits;
 use tracing::instrument;
 
@@ -99,6 +101,143 @@ fn defaultness(tcx: TyCtxt<'_>, def_id: LocalDefId) -> hir::Defaultness {
             bug!("`defaultness` called on {:?}", node);
         }
     }
+}
+
+#[derive(Debug)]
+#[must_use]
+enum NestedConstraint {
+    ExplicitUnimplemented,
+    DontCare,
+}
+
+/// If `ty` implements the given `sizedness` trait, returns `None`. Otherwise, returns the type
+/// that must implement the given `sizedness` for `ty` to implement it.
+#[instrument(level = "debug", skip(tcx), ret)]
+fn move_constraint_for_ty<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    ty: Ty<'tcx>,
+    move_trait_def_id: DefId,
+    constraints: &mut Vec<Ty<'tcx>>,
+) -> NestedConstraint {
+    match ty.kind() {
+        // Always `Move`
+        ty::Bool
+        | ty::Char
+        | ty::Int(..)
+        | ty::Uint(..)
+        | ty::Float(..)
+        | ty::RawPtr(..)
+        | ty::Ref(..)
+        | ty::FnDef(..)
+        | ty::FnPtr(..)
+        | ty::Array(..)
+        | ty::Closure(..)
+        | ty::CoroutineClosure(..)
+        | ty::Coroutine(..)
+        | ty::CoroutineWitness(..)
+        | ty::Never
+        | ty::Str
+        | ty::Dynamic(_, _)
+        | ty::UnsafeBinder(_) => {}
+
+        ty::Slice(ty) => {
+            constraints.push(ty);
+        }
+
+        // Might be `Move`
+        ty::Param(..) | ty::Alias(..) | ty::Error(_) => {
+            constraints.push(ty);
+        }
+
+        // Never `Move`
+        ty::Foreign(..) => {
+            constraints.push(ty);
+        }
+
+        // Recursive cases
+        ty::Pat(ty, _) => return move_constraint_for_ty(tcx, ty, move_trait_def_id, constraints),
+
+        ty::Tuple(tys) => {
+            for ty in tys {
+                if let NestedConstraint::ExplicitUnimplemented =
+                    move_constraint_for_ty(tcx, ty, move_trait_def_id, constraints)
+                {
+                    return NestedConstraint::ExplicitUnimplemented;
+                }
+            }
+        }
+
+        ty::Adt(adt, args) => {
+            if ty.has_disqualifying_implementation(tcx, move_trait_def_id) {
+                return NestedConstraint::ExplicitUnimplemented;
+            }
+
+            match tcx.adt_move_constraint(adt.did()) {
+                AdtConstraint::ExplicitUnimplemented => {
+                    return NestedConstraint::ExplicitUnimplemented;
+                }
+                AdtConstraint::ImplementedIf(tys) => {
+                    for ty in tys {
+                        let ty = ty.instantiate(tcx, args).skip_norm_wip();
+                        if let NestedConstraint::ExplicitUnimplemented =
+                            move_constraint_for_ty(tcx, ty, move_trait_def_id, constraints)
+                        {
+                            return NestedConstraint::ExplicitUnimplemented;
+                        }
+                    }
+                }
+            }
+        }
+
+        ty::View(..) => {
+            unimplemented!()
+        }
+
+        ty::Placeholder(..) | ty::Bound(..) | ty::Infer(..) => {
+            bug!("unexpected type `{ty:?}` in `sizedness_constraint_for_ty`")
+        }
+    }
+
+    NestedConstraint::DontCare
+}
+
+#[instrument(level = "debug", skip(tcx), ret)]
+fn adt_move_constraint<'tcx>(tcx: TyCtxt<'tcx>, def_id: DefId) -> ty::AdtConstraint<'tcx> {
+    let move_trait_def_id = tcx.require_lang_item(LangItem::Move, DUMMY_SP);
+    let def = tcx.adt_def(def_id);
+
+    let mut constraints = Vec::new();
+    for field in def.all_fields() {
+        let field_ty = tcx.type_of(field.did).instantiate_identity().skip_norm_wip();
+
+        if let NestedConstraint::ExplicitUnimplemented =
+            move_constraint_for_ty(tcx, field_ty, move_trait_def_id, &mut constraints)
+        {
+            return ty::AdtConstraint::ExplicitUnimplemented;
+        }
+    }
+
+    tracing::debug!("constraints before filtering based on bounds: {constraints:?}");
+
+    let clauses = tcx.clauses_of(def.did()).clauses;
+
+    ty::AdtConstraint::ImplementedIf(
+        tcx.arena.alloc_from_iter(
+            constraints
+                .into_iter()
+                .filter(|constraint_ty| {
+                    // perf hack: if there is a `constraint_ty: Move` bound, then we know
+                    // that the type is move and do not need to check it on the impl.
+                    !clauses.iter().any(|(c, _)| {
+                        c.as_trait_clause().is_some_and(|trait_pred| {
+                            trait_pred.def_id() == move_trait_def_id
+                                && trait_pred.self_ty().skip_binder() == *constraint_ty
+                        })
+                    })
+                })
+                .map(|constraint_ty| ty::EarlyBinder::bind(tcx, constraint_ty)),
+        ),
+    )
 }
 
 /// Returns the type of the last field of a struct ("the constraint") which must implement the
@@ -404,6 +543,7 @@ pub(crate) fn provide(providers: &mut Providers) {
     *providers = Providers {
         asyncness,
         adt_sizedness_constraint,
+        adt_move_constraint,
         param_env,
         param_env_normalized_for_post_analysis,
         defaultness,

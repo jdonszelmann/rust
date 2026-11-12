@@ -164,6 +164,8 @@ mod structural_impls;
 mod typeck_results;
 mod visit;
 
+pub type AdtConstraint<'tcx> = solve::AdtConstraint<TyCtxt<'tcx>>;
+
 // Data types
 
 #[derive(Copy, Clone, Debug, TyEncodable, TyDecodable, StableHash)]

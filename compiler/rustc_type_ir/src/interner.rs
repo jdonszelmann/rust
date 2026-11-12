@@ -260,6 +260,7 @@ pub trait Interner:
     type Predicate: Predicate<Self>;
     type Clause: Clause<Self>;
     type Clauses: Clauses<Self>;
+    type ConstraintTypes: SliceLike<Item = ty::EarlyBinder<Self, Self::Ty>> + Debug + StableHash;
 
     fn with_global_cache<R>(self, f: impl FnOnce(&mut search_graph::GlobalCache<Self>) -> R) -> R;
 

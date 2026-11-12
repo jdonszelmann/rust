@@ -2108,6 +2108,27 @@ impl<'tcx> Ty<'tcx> {
         }
     }
 
+    pub fn has_disqualifying_implementation(
+        self,
+        tcx: TyCtxt<'tcx>,
+        move_trait_def_id: DefId,
+    ) -> bool {
+        let mut disqualifying_impl = None;
+        tcx.for_each_impl_reject_via_simplified_self_ty(move_trait_def_id, self, |impl_def_id| {
+            disqualifying_impl = Some(impl_def_id);
+        });
+        if let Some(def_id) = disqualifying_impl {
+            tracing::debug!(
+                ?def_id,
+                ?self,
+                "trivial move disqualified because type has  anexplicit move implementation"
+            );
+            return true;
+        } else {
+            return false;
+        }
+    }
+
     #[tracing::instrument(skip(tcx), level = "debug", ret)]
     pub fn has_trivial_move(self, tcx: TyCtxt<'tcx>) -> bool {
         match self.kind() {
@@ -2137,19 +2158,33 @@ impl<'tcx> Ty<'tcx> {
                     // If we ever get into this fast path before closure upvars are inferred,
                     // like when we call into the solver in hir_typeck, we cannot take this
                     // shortcut and just return false.
-                    _ => false
+                    _ => false,
+                }
+            }
+            TyKind::Coroutine(..) => {
+                // if the upvars + witness are move, the closure is too
+                false
+            }
+
+            TyKind::Adt(def, args) => {
+                self.has_disqualifying_implementation(
+                    tcx,
+                    tcx.require_lang_item(LangItem::Move, DUMMY_SP),
+                ) && match tcx.adt_move_constraint(def.did()) {
+                    ty::AdtConstraint::ExplicitUnimplemented => false,
+                    ty::AdtConstraint::ImplementedIf(tys) => tys
+                        .iter()
+                        .all(|ty| ty.instantiate(tcx, args).skip_norm_wip().has_trivial_move(tcx)),
                 }
             }
 
-            TyKind::Adt(..)
-            | TyKind::Alias(..)
+            TyKind::Alias(..)
             | TyKind::Param(_)
             | TyKind::Placeholder(..)
             | TyKind::Bound(..)
             | TyKind::Infer(ty::TyVar(_))
             | TyKind::Foreign(..)
             | TyKind::Dynamic(..)
-            | TyKind::Coroutine(..)
             | TyKind::CoroutineClosure(..)
             | TyKind::CoroutineWitness(..)
             | TyKind::View(..) => false,

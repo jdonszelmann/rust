@@ -236,7 +236,24 @@ pub fn implicit_fast_path<'tcx>(
             Some(LangItem::Sized) => SizedTraitKind::Sized,
             Some(LangItem::MetaSized) => SizedTraitKind::MetaSized,
             Some(LangItem::Move) => {
-                if trait_pred.self_ty().has_trivial_move(tcx) {
+                // println!("move fast path");
+                let move_trait_def_id = trait_pred.def_id();
+                let self_ty = trait_pred.self_ty();
+                if self_ty.has_trivial_move(tcx) {
+                    return true;
+                }
+
+                if let ty::Alias(_, alias_ty) = trait_pred.self_ty().kind()
+                    && let Some(projection) = alias_ty.try_to_projection()
+                    && tcx.item_bounds(projection.kind).iter_instantiated(tcx, projection.args).any(
+                        |c| {
+                            c.as_trait_clause().is_some_and(|trait_pred| {
+                                trait_pred.def_id() == move_trait_def_id
+                                    && trait_pred.self_ty().skip_binder() == self_ty
+                            })
+                        },
+                    )
+                {
                     return true;
                 }
 
@@ -252,6 +269,8 @@ pub fn implicit_fast_path<'tcx>(
                         return true;
                     }
                 }
+
+                // println!("miss: {:?}", trait_pred.self_ty());
 
                 return false;
             }

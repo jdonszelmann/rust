@@ -949,6 +949,12 @@ rustc_queries! {
     ) -> Option<ty::EarlyBinder<'tcx, Ty<'tcx>>> {
         desc { "computing the sizedness constraint for `{}`", tcx.def_path_str(key.0) }
     }
+    query adt_move_constraint(
+        // expected to be a ty::Adt
+        key: DefId
+    ) -> ty::AdtConstraint<'tcx> {
+        desc { "computing the move constraint for `{}`", tcx.def_path_str(key) }
+    }
 
     query adt_dtorck_constraint(
         key: DefId
