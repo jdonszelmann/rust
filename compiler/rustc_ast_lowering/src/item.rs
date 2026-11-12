@@ -22,6 +22,7 @@ use super::{
     DiscardParams, FnDeclKind, GenericArgsMode, ImplTraitContext, ImplTraitPosition,
     LoweringContext, ParamMode, RelaxedBoundForbiddenReason, RelaxedBoundPolicy,
 };
+use crate::AllowedRelaxedBounds;
 use crate::diagnostics::{ConstComptimeFn, ResolvingRestrictionKind, RestrictionAncestorOnly};
 
 /// When we have a ty alias we *may* have two where clauses. To give the best diagnostics, we set
@@ -456,14 +457,11 @@ impl<'hir> LoweringContext<'_, 'hir> {
                 // at which point we shouldn't allow relaxed bounds here. Even if we do, we should
                 // make sure to only allow `?Move`.
                 let mut dedup = Default::default();
-                let policy = if self.tcx.features().move_trait() {
-                    RelaxedBoundPolicy::allow_all(&mut dedup)
-                } else {
-                    RelaxedBoundPolicy::forbidden(
-                        &mut dedup,
-                        RelaxedBoundForbiddenReason::SuperTrait,
-                    )
-                };
+                let policy = RelaxedBoundPolicy::allow_some(
+                    &mut dedup,
+                    RelaxedBoundForbiddenReason::SuperTrait,
+                    AllowedRelaxedBounds::MOVE,
+                );
                 let (generics, (safety, items, bounds)) = self.lower_generics(
                     generics,
                     ImplTraitContext::Disallowed(ImplTraitPosition::Generic),

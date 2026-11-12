@@ -245,7 +245,7 @@ impl<'tcx> dyn HirTyLowerer<'tcx> + '_ {
                 let did = trait_did.to_def_id();
                 if tcx.trait_is_auto(did)
                     || tcx.is_sizedness_trait(did)
-                    || tcx.is_default_trait(did)
+                    || tcx.is_implicit_trait(did, ExcludeImplicitBounds::none())
                 {
                     return;
                 }

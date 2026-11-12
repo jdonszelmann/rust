@@ -25,6 +25,7 @@ impl<T> C for T {}
 fn a_bound<T: A<Assoc = i8>>() {}
 //~^ ERROR rustc_dump_clauses
 //~| NOTE TraitClause(<T as std::marker::Sized>
+//~| NOTE TraitClause(<T as std::marker::Move>
 //~| NOTE TraitClause(<T as A>
 //~| NOTE A::Assoc
 
@@ -32,6 +33,7 @@ fn a_bound<T: A<Assoc = i8>>() {}
 fn b_bound<T: B<Assoc = i16>>() {}
 //~^ ERROR rustc_dump_clauses
 //~| NOTE TraitClause(<T as std::marker::Sized>
+//~| NOTE TraitClause(<T as std::marker::Move>
 //~| NOTE TraitClause(<T as B>
 //~| NOTE B::Assoc
 
@@ -39,6 +41,7 @@ fn b_bound<T: B<Assoc = i16>>() {}
 fn c_bound<T: C<Assoc = i16>>() {}
 //~^ ERROR rustc_dump_clauses
 //~| NOTE TraitClause(<T as std::marker::Sized>
+//~| NOTE TraitClause(<T as std::marker::Move>
 //~| NOTE TraitClause(<T as C>
 //~| NOTE B::Assoc
 

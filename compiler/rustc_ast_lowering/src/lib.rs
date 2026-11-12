@@ -452,6 +452,7 @@ bitflags::bitflags! {
     struct AllowedRelaxedBounds: u32 {
         const SIZED = 1 << 0;
         const FORGET = 1 << 1;
+        const MOVE = 1 << 2;
         // any other relaxed bound, see `#[feature(more_maybe_bounds)]`
         const OTHER = 1 << 31;
     }
@@ -481,8 +482,6 @@ impl<'a> RelaxedBoundPolicy<'a> {
         Self { dedup, reason: Some(reason), allowed_bounds: AllowedRelaxedBounds::empty() }
     }
 
-    // FIXME(forget_trait) this will become used when Forget is added.
-    #[expect(unused)]
     fn allow_some(
         dedup: &'a mut FxIndexMap<DefId, Span>,
         reason: RelaxedBoundForbiddenReason,
