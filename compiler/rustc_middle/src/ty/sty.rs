@@ -2108,7 +2108,7 @@ impl<'tcx> Ty<'tcx> {
         }
     }
 
-    #[tracing::instrument(skip(tcx), level = "debug")]
+    #[tracing::instrument(skip(tcx), level = "debug", ret)]
     pub fn has_trivial_move(self, tcx: TyCtxt<'tcx>) -> bool {
         match self.kind() {
             TyKind::Infer(ty::IntVar(_) | ty::FloatVar(_))
@@ -2130,6 +2130,16 @@ impl<'tcx> Ty<'tcx> {
             TyKind::Array(tys, _) | TyKind::Slice(tys) => tys.has_trivial_move(tcx),
 
             TyKind::Tuple(tys) => tys.iter().all(|ty| ty.has_trivial_move(tcx)),
+            TyKind::Closure(_, args) => {
+                let closure_args = args.as_closure();
+                match closure_args.tupled_upvars_ty().kind() {
+                    ty::Tuple(tys) => tys.iter().all(|ty| ty.has_trivial_move(tcx)),
+                    // If we ever get into this fast path before closure upvars are inferred,
+                    // like when we call into the solver in hir_typeck, we cannot take this
+                    // shortcut and just return false.
+                    _ => false
+                }
+            }
 
             TyKind::Adt(..)
             | TyKind::Alias(..)
@@ -2139,7 +2149,6 @@ impl<'tcx> Ty<'tcx> {
             | TyKind::Infer(ty::TyVar(_))
             | TyKind::Foreign(..)
             | TyKind::Dynamic(..)
-            | TyKind::Closure(..)
             | TyKind::Coroutine(..)
             | TyKind::CoroutineClosure(..)
             | TyKind::CoroutineWitness(..)

@@ -219,6 +219,7 @@ pub fn with_replaced_escaping_bound_vars<
     }
 }
 
+#[tracing::instrument(skip(tcx), ret)]
 pub fn implicit_fast_path<'tcx>(
     tcx: TyCtxt<'tcx>,
     predicate: ty::Predicate<'tcx>,
@@ -236,7 +237,7 @@ pub fn implicit_fast_path<'tcx>(
             Some(LangItem::MetaSized) => SizedTraitKind::MetaSized,
             Some(LangItem::Move) => {
                 if trait_pred.self_ty().has_trivial_move(tcx) {
-                    return false;
+                    return true;
                 }
 
                 if matches!(trait_pred.self_ty().kind(), ty::Param(_) | ty::Placeholder(_)) {
