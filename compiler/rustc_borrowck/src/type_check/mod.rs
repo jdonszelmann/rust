@@ -1872,18 +1872,20 @@ impl<'a, 'tcx> Visitor<'tcx> for TypeChecker<'a, 'tcx> {
         match context {
             PlaceContext::NonMutatingUse(NonMutatingUseContext::Copy)
             | PlaceContext::NonMutatingUse(NonMutatingUseContext::Move) => {
-                let Some(move_trait_def_id) = tcx.lang_items().move_trait() else {
-                    if tcx.features().move_trait() {
-                        let _ = tcx.require_lang_item(LangItem::Move, self.last_span);
-                    }
-                    return;
-                };
-                let trait_ref = ty::TraitRef::new(tcx, move_trait_def_id, [place_ty.ty]);
-                self.prove_fallible_predicate(
-                    trait_ref,
-                    location.to_locations(),
-                    ConstraintCategory::MoveBound,
-                );
+                if !place_ty.ty.has_trivial_move(tcx) {
+                    let Some(move_trait_def_id) = tcx.lang_items().move_trait() else {
+                        if tcx.features().move_trait() {
+                            let _ = tcx.require_lang_item(LangItem::Move, self.last_span);
+                        }
+                        return;
+                    };
+                    let trait_ref = ty::TraitRef::new(tcx, move_trait_def_id, [place_ty.ty]);
+                    self.prove_fallible_predicate(
+                        trait_ref,
+                        location.to_locations(),
+                        ConstraintCategory::MoveBound,
+                    );
+                }
             }
             PlaceContext::NonUse(_)
             | PlaceContext::NonMutatingUse(
